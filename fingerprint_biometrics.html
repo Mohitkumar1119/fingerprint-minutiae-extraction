@@ -1,0 +1,1865 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioForge Lab — Fingerprint Ridge Enhancement & Minutiae Extraction</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              950: '#070b14',
+              900: '#0d1424',
+              850: '#131d33',
+              800: '#1b2842',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #070b14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1424; }
+    ::-webkit-scrollbar-thumb { background: #263554; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #38bdf8; }
+
+    /* Range slider forensic styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #1b2842;
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #22d3ee;
+      cursor: pointer;
+      border: 2px solid #070b14;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.5);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* Pixelated crisp rendering for magnifier */
+    .pixelated {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Compare slider handle */
+    .compare-handle {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Toast / Status Notification Banner (No alert() used) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/95 border border-cyan-500/40 text-cyan-200 text-xs font-mono shadow-2xl backdrop-blur-md transition-all">
+    <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+    <span id="toastMsg">Ready</span>
+  </div>
+
+  <!-- Top Header -->
+  <header class="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 flex items-center justify-center shadow-inner">
+          <svg class="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
+            <path d="M14 13.12c0 2.38 0 6.38-1 8.88"/>
+            <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/>
+            <path d="M2 12a10 10 0 0 1 18-6"/>
+            <path d="M2 16h.01"/>
+            <path d="M21.8 16c.2-2 .131-5.354 0-6"/>
+            <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/>
+            <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
+            <path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-100 flex items-center gap-2">
+            BioForge Lab
+            <span class="hidden sm:inline-block text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">7-Stage Pipeline</span>
+          </h1>
+          <p class="text-[11px] text-slate-400">Biometric Fingerprint Ridge Enhancement &amp; Minutiae Extraction Engine</p>
+        </div>
+      </div>
+
+      <!-- View Mode Switcher & Processing Status -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex rounded-xl bg-slate-900 p-1 border border-slate-800">
+          <button id="btnViewSingle" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+            Single Stage
+          </button>
+          <button id="btnViewGrid" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent">
+            All 7 Stages
+          </button>
+          <button id="btnViewCompare" class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent">
+            Compare Slider
+          </button>
+        </div>
+
+        <button id="btnReprocess" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-all shadow-lg shadow-cyan-500/20 active:scale-95">
+          <svg id="reprocessIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+            <path d="M21 3v5h-5"/>
+          </svg>
+          <span>Reprocess</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT SIDEBAR: Input Source & Pipeline Parameters -->
+    <aside class="lg:col-span-3 flex flex-col gap-4 order-2 lg:order-1">
+
+      <!-- Input Source Card -->
+      <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col gap-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">1. Input Source</h2>
+          <div class="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-[11px]">
+            <button id="tabSynthetic" class="px-2.5 py-1 rounded-md bg-slate-800 text-cyan-300 font-medium">Synthetic</button>
+            <button id="tabUpload" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200">Upload</button>
+          </div>
+        </div>
+
+        <!-- Synthetic Generator Panel -->
+        <div id="panelSynthetic" class="flex flex-col gap-3">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1.5">Fingerprint Pattern Class</label>
+            <div class="grid grid-cols-2 gap-1.5" id="patternButtons">
+              <button data-pattern="rightLoop" class="pattern-btn px-2.5 py-2 rounded-xl text-xs font-medium border bg-cyan-500/15 border-cyan-500/40 text-cyan-300 transition-all">Right Loop</button>
+              <button data-pattern="leftLoop" class="pattern-btn px-2.5 py-2 rounded-xl text-xs font-medium border bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 transition-all">Left Loop</button>
+              <button data-pattern="whorl" class="pattern-btn px-2.5 py-2 rounded-xl text-xs font-medium border bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 transition-all">Whorl</button>
+              <button data-pattern="arch" class="pattern-btn px-2.5 py-2 rounded-xl text-xs font-medium border bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200 transition-all">Arch</button>
+            </div>
+          </div>
+
+          <button id="btnNewSeed" class="w-full py-1.5 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/70 text-xs text-slate-200 font-medium flex items-center justify-center gap-1.5 transition-all">
+            <svg class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            Randomize Minutiae Seed
+          </button>
+
+          <div class="pt-1 border-t border-slate-800/80 flex flex-col gap-2.5">
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500">Degradation Simulation</div>
+
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">Sensor Noise</span>
+                <span id="valNoise" class="font-mono text-cyan-400">12%</span>
+              </div>
+              <input id="slNoise" type="range" min="0" max="60" value="12" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">Dry / Broken Ridges</span>
+                <span id="valDry" class="font-mono text-cyan-400">15%</span>
+              </div>
+              <input id="slDry" type="range" min="0" max="60" value="15" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">Uneven Lighting</span>
+                <span id="valLighting" class="font-mono text-cyan-400">20%</span>
+              </div>
+              <input id="slLighting" type="range" min="0" max="70" value="20" class="w-full" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Custom Upload Panel -->
+        <div id="panelUpload" class="hidden flex-col gap-3">
+          <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-cyan-500/60 rounded-xl p-5 text-center cursor-pointer transition-all bg-slate-950/60">
+            <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+            <svg class="w-8 h-8 mx-auto text-slate-500 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p class="text-xs text-slate-300 font-medium">Drop PNG/JPG fingerprint here</p>
+            <p class="text-[11px] text-slate-500 mt-1">Auto-grayscale &amp; 256×256 center crop</p>
+          </div>
+          <div id="uploadInfo" class="hidden text-[11px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-lg px-2.5 py-1.5 truncate"></div>
+        </div>
+      </section>
+
+      <!-- Algorithm Parameter Tuning Card -->
+      <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">2. Pipeline Parameters</h2>
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+            <input id="chkAutoRun" type="checkbox" checked class="accent-cyan-400 rounded" />
+            Auto-run
+          </label>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] mb-1">
+            <span class="text-slate-300">Segmentation Threshold</span>
+            <span id="valSeg" class="font-mono text-cyan-400">0.22</span>
+          </div>
+          <input id="slSeg" type="range" min="0.05" max="0.60" step="0.01" value="0.22" class="w-full" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] mb-1">
+            <span class="text-slate-300">Gabor Ridge Freq (1/λ)</span>
+            <span id="valFreq" class="font-mono text-cyan-400">0.105</span>
+          </div>
+          <input id="slFreq" type="range" min="0.070" max="0.160" step="0.005" value="0.105" class="w-full" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] mb-1">
+            <span class="text-slate-300">Gabor Bandwidth (σ)</span>
+            <span id="valSigma" class="font-mono text-cyan-400">3.4</span>
+          </div>
+          <input id="slSigma" type="range" min="2.0" max="5.5" step="0.2" value="3.4" class="w-full" />
+        </div>
+
+        <div class="pt-2 border-t border-slate-800/80 flex flex-col gap-2.5">
+          <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500">False Minutiae Filtering</div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-300">Border Erosion Margin</span>
+              <span id="valBorder" class="font-mono text-cyan-400">14 px</span>
+            </div>
+            <input id="slBorder" type="range" min="4" max="32" step="1" value="14" class="w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-300">Min Inter-Minutiae Dist</span>
+              <span id="valMinDist" class="font-mono text-cyan-400">12 px</span>
+            </div>
+            <input id="slMinDist" type="range" min="0" max="30" step="1" value="12" class="w-full" />
+          </div>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- CENTER WORKSPACE: Pipeline Stepper, Main Canvas / Grid / Compare, Algorithm Info -->
+    <section class="lg:col-span-6 flex flex-col gap-4 order-1 lg:order-2">
+
+      <!-- 7-Stage Pipeline Stepper -->
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-2.5 overflow-x-auto">
+        <div class="flex items-center gap-1.5 min-w-max" id="stageStepper">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- Main Visualization Viewport -->
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col gap-3 relative">
+
+        <!-- Viewport Header & Stage 7 Overlay Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="stageTitle" class="text-sm font-semibold text-slate-100">Stage 7: Minutiae Extraction (Crossing Number)</h3>
+            <p id="stageSubtitle" class="text-[11px] text-slate-400">Hover canvas for 4× forensic loupe • Click to lock/unlock inspector</p>
+          </div>
+
+          <!-- Stage 7 Overlay Toggles -->
+          <div id="overlayControls" class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer select-none">
+              <input id="chkEndings" type="checkbox" checked class="accent-cyan-400" />
+              <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+              <span class="text-slate-300">Endings</span>
+            </label>
+            <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer select-none">
+              <input id="chkBifurcations" type="checkbox" checked class="accent-rose-400" />
+              <span class="w-2 h-2 rounded-sm bg-rose-400"></span>
+              <span class="text-slate-300">Bifurcations</span>
+            </label>
+            <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer select-none">
+              <input id="chkMaskBoundary" type="checkbox" checked class="accent-amber-400" />
+              <span class="text-slate-300">Mask</span>
+            </label>
+            <select id="selUnderlay" class="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 text-[11px] outline-none focus:border-cyan-500">
+              <option value="skeleton">Skeleton Underlay</option>
+              <option value="gabor">Enhanced Underlay</option>
+              <option value="raw">Raw Underlay</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Loading Indicator Overlay -->
+        <div id="loadingOverlay" class="hidden absolute inset-0 z-20 rounded-2xl bg-slate-950/60 backdrop-blur-[2px] items-center justify-center">
+          <div class="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-slate-900 border border-cyan-500/40 text-xs font-mono text-cyan-300 shadow-xl">
+            <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+            Computing 7-Stage Pipeline...
+          </div>
+        </div>
+
+        <!-- VIEW 1: Single Stage Canvas + Magnifier Loupe -->
+        <div id="viewSingle" class="relative flex flex-col items-center justify-center bg-slate-950 rounded-xl border border-slate-800/90 p-3 min-h-[340px] sm:min-h-[440px]">
+          <div class="relative w-full max-w-[420px] aspect-square">
+            <canvas id="mainCanvas" width="256" height="256" class="w-full h-full rounded-lg border border-slate-800 cursor-crosshair block bg-black"></canvas>
+
+            <!-- Floating 4x Magnifier Loupe -->
+            <div id="loupeBox" class="hidden pointer-events-none absolute top-2 right-2 w-32 h-32 rounded-xl overflow-hidden border-2 border-cyan-400/80 bg-slate-950 shadow-2xl z-10">
+              <canvas id="loupeCanvas" width="128" height="128" class="w-full h-full pixelated"></canvas>
+              <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
+                <div class="w-3 h-3 border border-cyan-300/70 rounded-full"></div>
+              </div>
+              <div id="loupeLabel" class="absolute bottom-0 inset-x-0 bg-slate-950/85 text-[9px] font-mono text-cyan-300 px-1.5 py-0.5 text-center truncate">4× LOUPE</div>
+            </div>
+          </div>
+
+          <!-- Inspector Readout Bar -->
+          <div id="inspectorBar" class="mt-3 w-full max-w-[420px] flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-400">
+            <span id="inspCoords">X: — , Y: —</span>
+            <span id="inspMinutia" class="text-cyan-300">Hover to inspect pixels / minutiae</span>
+          </div>
+        </div>
+
+        <!-- VIEW 2: All 7 Stages Grid -->
+        <div id="viewGrid" class="hidden grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 bg-slate-950 rounded-xl border border-slate-800/90 p-3">
+          <!-- 7 mini-canvases injected by JS -->
+        </div>
+
+        <!-- VIEW 3: Compare Slider (Raw vs Final Minutiae) -->
+        <div id="viewCompare" class="hidden flex-col items-center justify-center bg-slate-950 rounded-xl border border-slate-800/90 p-3 min-h-[340px] sm:min-h-[440px]">
+          <div id="compareContainer" class="relative w-full max-w-[420px] aspect-square rounded-lg overflow-hidden border border-slate-800 select-none cursor-ew-resize">
+            <canvas id="compareAfter" width="256" height="256" class="absolute inset-0 w-full h-full block"></canvas>
+            <div id="compareBeforeWrap" class="absolute inset-0 overflow-hidden" style="width: 50%;">
+              <canvas id="compareBefore" width="256" height="256" class="h-full max-w-none block"></canvas>
+            </div>
+            <div id="compareDivider" class="compare-handle absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee]" style="left: 50%;">
+              <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-slate-950 border-2 border-cyan-400 flex items-center justify-center text-cyan-300 shadow-lg">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/><polyline points="9 18 3 12 9 6" class="hidden"/></svg>
+              </div>
+            </div>
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/80 text-[10px] font-mono text-slate-200 border border-slate-700">RAW INPUT</span>
+            <span class="absolute top-2 right-2 px-2 py-0.5 rounded bg-slate-950/80 text-[10px] font-mono text-cyan-300 border border-cyan-500/40">MINUTIAE OVERLAY</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-2.5">Drag divider horizontally to compare raw degraded input against extracted minutiae.</p>
+        </div>
+
+      </div>
+
+      <!-- Expandable Algorithm Info Card -->
+      <details class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 group" open>
+        <summary class="flex items-center justify-between cursor-pointer list-none">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-300 font-semibold">Algorithm Mathematics — <span id="algoInfoStageName" class="text-cyan-400">Stage 7</span></span>
+          </div>
+          <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div id="algoInfoBody" class="mt-3 pt-3 border-t border-slate-800/80 text-xs text-slate-300 leading-relaxed space-y-2">
+          <!-- Dynamically updated per stage -->
+        </div>
+      </details>
+
+    </section>
+
+    <!-- RIGHT SIDEBAR: Live Metrics & Extracted Minutiae Feature Vector Table -->
+    <aside class="lg:col-span-3 flex flex-col gap-4 order-3">
+
+      <!-- Live Metrics Panel -->
+      <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col gap-3">
+        <h2 class="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">3. Live Biometric Metrics</h2>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-3">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Ridge Endings</div>
+            <div id="metricEndings" class="text-xl font-mono font-bold text-cyan-400 mt-0.5">0</div>
+            <div class="text-[10px] text-slate-500">CN = 1</div>
+          </div>
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-3">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Bifurcations</div>
+            <div id="metricBifurcations" class="text-xl font-mono font-bold text-rose-400 mt-0.5">0</div>
+            <div class="text-[10px] text-slate-500">CN = 3</div>
+          </div>
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-3">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Spurious Filtered</div>
+            <div id="metricFiltered" class="text-xl font-mono font-bold text-amber-400 mt-0.5">0</div>
+            <div class="text-[10px] text-slate-500">Border + Dist</div>
+          </div>
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-3">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Pipeline Time</div>
+            <div id="metricTime" class="text-xl font-mono font-bold text-emerald-400 mt-0.5">0 ms</div>
+            <div class="text-[10px] text-slate-500">256×256 px</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Extracted Minutiae Feature Vector Table -->
+      <section class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col gap-3 flex-1 min-h-[300px]">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">4. Minutiae Template</h2>
+          <div class="flex items-center gap-1.5">
+            <button id="btnExportJSON" class="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-cyan-300 transition-all">JSON</button>
+            <button id="btnExportCSV" class="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-emerald-300 transition-all">CSV</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto max-h-[380px] rounded-xl border border-slate-800 bg-slate-950">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-900 text-[10px] font-mono uppercase text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 px-2.5">#</th>
+                <th class="py-2 px-2">Type</th>
+                <th class="py-2 px-2">Pos (x,y)</th>
+                <th class="py-2 px-2 text-right">Angle</th>
+              </tr>
+            </thead>
+            <tbody id="minutiaeTableBody" class="divide-y divide-slate-800/60 text-[11px] font-mono">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </aside>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * BIOFORGE LAB: 7-STAGE FINGERPRINT ENHANCEMENT & MINUTIAE EXTRACTION ENGINE
+     * ============================================================================
+     * Resolution: 256 x 256 pixels
+     * Stages:
+     *   1. Raw Input (Synthetic Procedural Generator or Uploaded Grayscale)
+     *   2. Normalization & Foreground Segmentation (Hong-Wan-Jain + Block Variance)
+     *   3. Orientation Field Estimation (Sobel Gradient Tensor + Vector Smoothing)
+     *   4. 2D Gabor Filter Ridge Enhancement (Oriented 2D Gabor Kernel Bank)
+     *   5. Adaptive Local Binarization (Zero-Crossing / Local Mean Thresholding)
+     *   6. Zhang-Suen Thinning / Skeletonization (+ 1-2px Spur Pruning)
+     *   7. Minutiae Extraction via Crossing Number (CN=1 Ending, CN=3 Bifurcation)
+     *      with Border Erosion & Inter-Minutiae Distance Filtering
+     */
+
+    const SIZE = 256;
+    const N = SIZE * SIZE;
+
+    // Application State
+    const state = {
+      inputMode: 'synthetic', // 'synthetic' | 'upload'
+      pattern: 'rightLoop',   // 'rightLoop' | 'leftLoop' | 'whorl' | 'arch'
+      seed: 42,
+      noise: 12,
+      dry: 15,
+      lighting: 20,
+
+      // Pipeline Parameters
+      segThreshold: 0.22,
+      gaborFreq: 0.105,
+      gaborSigma: 3.4,
+      borderMargin: 14,
+      minDist: 12,
+      autoRun: true,
+
+      // View & UI State
+      currentStage: 7, // 1..7
+      viewMode: 'single', // 'single' | 'grid' | 'compare'
+      showEndings: true,
+      showBifurcations: true,
+      showMaskBoundary: true,
+      underlay: 'skeleton', // 'skeleton' | 'gabor' | 'raw'
+      loupeLocked: false,
+      hoveredMinutiaId: null,
+
+      // Uploaded raw image buffer (Float32Array 0..255)
+      uploadedRaw: null,
+
+      // Pipeline Intermediate Buffers
+      buffers: {
+        raw: new Float32Array(N),
+        norm: new Float32Array(N),
+        mask: new Uint8Array(N),         // 1 = foreground, 0 = background
+        orient: new Float32Array(N),     // ridge orientation in radians [0, pi)
+        gabor: new Float32Array(N),      // enhanced response
+        binary: new Uint8Array(N),       // 1 = ridge, 0 = valley
+        skeleton: new Uint8Array(N),     // 1 = 1px skeleton, 0 = background
+      },
+
+      // Extracted Minutiae
+      minutiae: [], // { id, x, y, type: 'ending'|'bifurcation', angleDeg, cn }
+      filteredSpuriousCount: 0,
+      execTimeMs: 0,
+    };
+
+    // Stage Metadata & Mathematical Explanations
+    const STAGES = [
+      {
+        id: 1,
+        short: '1. Raw',
+        title: 'Stage 1: Raw Grayscale Input',
+        math: `<p>The raw 256×256 8-bit grayscale fingerprint intensity field <code class="text-cyan-300">I(x, y) ∈ [0, 255]</code>. Synthetic prints are generated from a continuous ridge phase field <code class="text-cyan-300">cos(Φ(x, y))</code> with topological phase dislocations <code class="text-cyan-300">±atan2(y - yₖ, x - xₖ)</code> that produce mathematically genuine ridge endings and bifurcations, degraded by Gaussian noise, dry-ridge dropout patches, and uneven illumination.</p>`
+      },
+      {
+        id: 2,
+        short: '2. Norm & Seg',
+        title: 'Stage 2: Normalization & Foreground Segmentation',
+        math: `<p><strong>Hong-Wan-Jain Normalization</strong> standardizes dynamic range to desired mean <code class="text-cyan-300">M₀</code> and variance <code class="text-cyan-300">V₀</code>: <code class="text-cyan-300">N(x,y) = M₀ ± √(V₀·(I(x,y)−M)² / V)</code>.</p>
+               <p><strong>Segmentation</strong> divides the image into 16×16 blocks and computes local intensity variance. Blocks exceeding the normalized variance threshold form the ridge foreground mask, followed by morphological closing to remove interior holes.</p>`
+      },
+      {
+        id: 3,
+        short: '3. Orientation',
+        title: 'Stage 3: Local Ridge Orientation Field',
+        math: `<p>Sobel operators compute pixel gradients <code class="text-cyan-300">Gₓ, Gᵧ</code>. Within each 8×8 block, the least-mean-square ridge orientation is estimated via the gradient tensor:</p>
+               <p class="font-mono text-[11px] text-cyan-300">Vₓ = Σ 2·Gₓ·Gᵧ,  Vᵧ = Σ (Gₓ² − Gᵧ²),  θ = ½·atan2(Vₓ, Vᵧ) + π/2</p>
+               <p>To suppress noise, the doubled-angle vector field <code class="text-cyan-300">(cos 2θ, sin 2θ)</code> is spatially smoothed with a Gaussian kernel before recovering <code class="text-cyan-300">θ</code>.</p>`
+      },
+      {
+        id: 4,
+        short: '4. Gabor',
+        title: 'Stage 4: 2D Gabor Filter Ridge Enhancement',
+        math: `<p>An oriented 2D Gabor filter acts as a directional band-pass filter tuned to local ridge orientation <code class="text-cyan-300">θ</code> and spatial frequency <code class="text-cyan-300">f = 1/λ</code>:</p>
+               <p class="font-mono text-[11px] text-cyan-300">G(x′,y′) = exp(−½(x′²/σₓ² + y′²/σᵧ²)) · cos(2π·f·x′)</p>
+               <p>By convolving each foreground pixel with the kernel aligned to its local ridge flow, broken dry ridges are bridged along the tangent direction while orthogonal noise is suppressed.</p>`
+      },
+      {
+        id: 5,
+        short: '5. Binarize',
+        title: 'Stage 5: Adaptive Local Binarization',
+        math: `<p>Because the zero-mean 2D Gabor filter outputs negative values along dark ridges and positive values along bright valleys, adaptive local thresholding converts the enhanced continuous response into a crisp binary ridge map <code class="text-cyan-300">B(x, y) ∈ {0, 1}</code> inside the foreground mask.</p>`
+      },
+      {
+        id: 6,
+        short: '6. Skeleton',
+        title: 'Stage 6: Zhang-Suen Thinning / Skeletonization',
+        math: `<p>The iterative <strong>Zhang-Suen</strong> two-sub-iteration morphological thinning algorithm erodes binary ridges down to a 1-pixel-wide, 8-connected medial axis skeleton while preserving topology (connectivity and endpoints). A post-thinning pruning pass removes 1–2px quantization spurs.</p>`
+      },
+      {
+        id: 7,
+        short: '7. Minutiae',
+        title: 'Stage 7: Minutiae Extraction (Crossing Number)',
+        math: `<p>For every skeleton pixel <code class="text-cyan-300">P</code>, the Rutovitz <strong>Crossing Number (CN)</strong> counts 0→1 transitions around its 8-connected clockwise neighborhood <code class="text-cyan-300">P₁…P₈</code>:</p>
+               <p class="font-mono text-[11px] text-cyan-300">CN(P) = ½ · Σᵢ₌₁⁸ |Pᵢ − Pᵢ₊₁|   (P₉ = P₁)</p>
+               <p><span class="text-cyan-400 font-semibold">CN = 1</span> detects a <strong>Ridge Ending</strong>; <span class="text-rose-400 font-semibold">CN = 3</span> detects a <strong>Ridge Bifurcation</strong>. False minutiae near the eroded foreground border or closer than the minimum inter-minutiae distance are pruned.</p>`
+      }
+    ];
+
+    // =========================================================================
+    // SEEDED PRNG (Mulberry32) FOR REPRODUCIBLE SYNTHETIC FINGERPRINTS
+    // =========================================================================
+    function mulberry32(a) {
+      return function() {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // =========================================================================
+    // STAGE 1: PROCEDURAL SYNTHETIC FINGERPRINT GENERATOR
+    // =========================================================================
+    function generateSyntheticFingerprint() {
+      const rand = mulberry32(state.seed * 9973 + 1337);
+      const raw = state.buffers.raw;
+      const cx = SIZE * 0.5;
+      const cy = SIZE * 0.5;
+      const wavelength = 9.6; // ~9.6px ridge-to-ridge spacing (f ≈ 0.104)
+      const k = (2 * Math.PI) / wavelength;
+
+      // Create 18-24 interior phase dislocations (genuine endings & bifurcations)
+      const numDislocations = 20;
+      const dislocations = [];
+      for (let i = 0; i < numDislocations; i++) {
+        // Place within inner ellipse so they are valid interior minutiae
+        const angle = rand() * Math.PI * 2;
+        const rad = 0.18 + rand() * 0.62;
+        const dx = cx + Math.cos(angle) * rad * 76;
+        const dy = cy + Math.sin(angle) * rad * 96;
+        const sign = rand() < 0.5 ? 1 : -1;
+        dislocations.push({ x: dx, y: dy, sign });
+      }
+
+      // Generate dry/broken ridge patches
+      const numDryPatches = Math.floor((state.dry / 100) * 28);
+      const dryPatches = [];
+      for (let i = 0; i < numDryPatches; i++) {
+        dryPatches.push({
+          x: cx + (rand() - 0.5) * 150,
+          y: cy + (rand() - 0.5) * 190,
+          rx: 5 + rand() * 14,
+          ry: 4 + rand() * 11,
+          rot: rand() * Math.PI,
+          strength: 0.55 + rand() * 0.45
+        });
+      }
+
+      const lightAngle = rand() * Math.PI * 2;
+      const lightAmp = (state.lighting / 100) * 95;
+      const noiseAmp = (state.noise / 100) * 110;
+
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const idx = y * SIZE + x;
+          const nx = (x - cx) / 88;
+          const ny = (y - cy) / 110;
+          const ellipDist = Math.sqrt(nx * nx + ny * ny);
+
+          // Smooth elliptical fingerprint boundary mask
+          const fingerAlpha = Math.max(0, Math.min(1, (1.02 - ellipDist) / 0.14));
+
+          // Base continuous phase field according to pattern class
+          let phase = 0;
+          const dx = x - cx;
+          const dy = y - cy;
+
+          if (state.pattern === 'whorl') {
+            const r = Math.hypot(dx * 1.15, dy * 0.92);
+            const theta = Math.atan2(dy, dx);
+            phase = k * r + 1.0 * theta; // Spiral whorl
+          } else if (state.pattern === 'arch') {
+            const archLift = 38 * Math.exp(-(dx * dx) / (2 * 52 * 52)) * (1.0 - (y / SIZE) * 0.55);
+            phase = k * (y + archLift);
+          } else if (state.pattern === 'rightLoop' || state.pattern === 'leftLoop') {
+            const dir = state.pattern === 'rightLoop' ? 1 : -1;
+            // Smooth parabolic/looping phase around a core
+            const ux = dx * dir;
+            const uy = dy - 10;
+            const coreDist = Math.hypot(ux - 8, uy);
+            const loopBend = 0.55 * (ux + coreDist);
+            const archComp = 0.45 * Math.hypot(ux * 0.85, uy * 1.15);
+            phase = k * (loopBend + archComp);
+          }
+
+          // Add topological phase dislocations -> genuine endings & bifurcations
+          for (let d = 0; d < dislocations.length; d++) {
+            const dis = dislocations[d];
+            phase += dis.sign * Math.atan2(y - dis.y, x - dis.x);
+          }
+
+          // Ridge wave: dark ridges (low intensity), bright valleys (high intensity)
+          const wave = Math.cos(phase);
+          // Sharpen ridges slightly for realistic print profile
+          const ridgeVal = 128 + 82 * Math.tanh(1.6 * wave);
+
+          // Blend with clean light background outside fingerprint oval
+          let val = 238 * (1 - fingerAlpha) + ridgeVal * fingerAlpha;
+
+          // Apply Dry / Broken ridge patches (fades dark ridges toward white)
+          if (fingerAlpha > 0.05 && dryPatches.length > 0) {
+            for (let p = 0; p < dryPatches.length; p++) {
+              const dp = dryPatches[p];
+              const px = x - dp.x;
+              const py = y - dp.y;
+              const c = Math.cos(dp.rot), s = Math.sin(dp.rot);
+              const rx = (px * c + py * s) / dp.rx;
+              const ry = (-px * s + py * c) / dp.ry;
+              const d2 = rx * rx + ry * ry;
+              if (d2 < 1.0) {
+                const factor = (1.0 - d2) * dp.strength;
+                val = val + (235 - val) * factor;
+              }
+            }
+          }
+
+          // Apply Uneven Lighting gradient
+          if (lightAmp > 0) {
+            const grad = ((x - cx) * Math.cos(lightAngle) + (y - cy) * Math.sin(lightAngle)) / (SIZE * 0.7);
+            val += grad * lightAmp;
+          }
+
+          // Apply Sensor Noise
+          if (noiseAmp > 0) {
+            // Box-Muller approx via sum of 3 uniforms
+            const n = (rand() + rand() + rand() - 1.5) * 0.9;
+            val += n * noiseAmp;
+          }
+
+          raw[idx] = Math.max(0, Math.min(255, val));
+        }
+      }
+    }
+
+    // =========================================================================
+    // STAGE 2: NORMALIZATION & FOREGROUND SEGMENTATION
+    // =========================================================================
+    function runNormalizationAndSegmentation() {
+      const raw = state.buffers.raw;
+      const norm = state.buffers.norm;
+      const mask = state.buffers.mask;
+
+      // 1. Global Mean & Variance
+      let sum = 0;
+      for (let i = 0; i < N; i++) sum += raw[i];
+      const mean = sum / N;
+
+      let varSum = 0;
+      for (let i = 0; i < N; i++) {
+        const d = raw[i] - mean;
+        varSum += d * d;
+      }
+      const variance = Math.max(1e-5, varSum / N);
+
+      // 2. Hong-Wan-Jain Normalization (M0 = 128, V0 = 2500)
+      const M0 = 128;
+      const V0 = 2500;
+      for (let i = 0; i < N; i++) {
+        const diff = raw[i] - mean;
+        const delta = Math.sqrt((V0 * diff * diff) / variance);
+        norm[i] = Math.max(0, Math.min(255, diff > 0 ? M0 + delta : M0 - delta));
+      }
+
+      // 3. Block-wise Variance Segmentation (16x16 blocks)
+      const B = 16;
+      const gridW = SIZE / B;
+      const blockVar = new Float32Array(gridW * gridW);
+      let maxVar = 1e-5;
+
+      for (let by = 0; by < gridW; by++) {
+        for (let bx = 0; bx < gridW; bx++) {
+          let bSum = 0;
+          for (let y = 0; y < B; y++) {
+            const row = (by * B + y) * SIZE + bx * B;
+            for (let x = 0; x < B; x++) bSum += norm[row + x];
+          }
+          const bMean = bSum / (B * B);
+          let bVar = 0;
+          for (let y = 0; y < B; y++) {
+            const row = (by * B + y) * SIZE + bx * B;
+            for (let x = 0; x < B; x++) {
+              const d = norm[row + x] - bMean;
+              bVar += d * d;
+            }
+          }
+          bVar /= (B * B);
+          blockVar[by * gridW + bx] = bVar;
+          if (bVar > maxVar) maxVar = bVar;
+        }
+      }
+
+      const thresh = state.segThreshold * maxVar;
+      const blockMask = new Uint8Array(gridW * gridW);
+      for (let i = 0; i < blockMask.length; i++) {
+        blockMask[i] = blockVar[i] >= thresh ? 1 : 0;
+      }
+
+      // Morphological Closing on Block Mask (fill isolated 1-block holes)
+      const closedMask = new Uint8Array(blockMask);
+      for (let by = 1; by < gridW - 1; by++) {
+        for (let bx = 1; bx < gridW - 1; bx++) {
+          const i = by * gridW + bx;
+          let neighbors =
+            blockMask[i - 1] + blockMask[i + 1] +
+            blockMask[i - gridW] + blockMask[i + gridW];
+          if (blockMask[i] === 0 && neighbors >= 3) closedMask[i] = 1;
+          if (blockMask[i] === 1 && neighbors <= 1) closedMask[i] = 0;
+        }
+      }
+
+      // Expand block mask to pixel mask
+      for (let y = 0; y < SIZE; y++) {
+        const by = y >> 4;
+        for (let x = 0; x < SIZE; x++) {
+          const bx = x >> 4;
+          mask[y * SIZE + x] = closedMask[by * gridW + bx];
+        }
+      }
+    }
+
+    // =========================================================================
+    // STAGE 3: ORIENTATION FIELD ESTIMATION (SOBEL + TENSOR SMOOTHING)
+    // =========================================================================
+    function runOrientationField() {
+      const norm = state.buffers.norm;
+      const orient = state.buffers.orient;
+
+      const gx = new Float32Array(N);
+      const gy = new Float32Array(N);
+
+      // Sobel 3x3 Gradients
+      for (let y = 1; y < SIZE - 1; y++) {
+        for (let x = 1; x < SIZE - 1; x++) {
+          const i = y * SIZE + x;
+          const tl = norm[i - SIZE - 1], t = norm[i - SIZE], tr = norm[i - SIZE + 1];
+          const l  = norm[i - 1],                             r  = norm[i + 1];
+          const bl = norm[i + SIZE - 1], b = norm[i + SIZE], br = norm[i + SIZE + 1];
+
+          gx[i] = (tr + 2 * r + br) - (tl + 2 * l + bl);
+          gy[i] = (bl + 2 * b + br) - (tl + 2 * t + tr);
+        }
+      }
+
+      // Block-wise Gradient Tensor (8x8 blocks)
+      const B = 8;
+      const gw = SIZE / B;
+      const phiX = new Float32Array(gw * gw);
+      const phiY = new Float32Array(gw * gw);
+
+      for (let by = 0; by < gw; by++) {
+        for (let bx = 0; bx < gw; bx++) {
+          let vx = 0, vy = 0;
+          for (let y = 0; y < B; y++) {
+            const row = (by * B + y) * SIZE + bx * B;
+            for (let x = 0; x < B; x++) {
+              const gxi = gx[row + x];
+              const gyi = gy[row + x];
+              vx += 2 * gxi * gyi;
+              vy += gxi * gxi - gyi * gyi;
+            }
+          }
+          const theta = 0.5 * Math.atan2(vx, vy) + Math.PI * 0.5;
+          phiX[by * gw + bx] = Math.cos(2 * theta);
+          phiY[by * gw + bx] = Math.sin(2 * theta);
+        }
+      }
+
+      // Gaussian 3x3 Smoothing of Doubled-Angle Vector Field (2 passes)
+      const smoothX = new Float32Array(gw * gw);
+      const smoothY = new Float32Array(gw * gw);
+      const k3 = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+
+      for (let pass = 0; pass < 2; pass++) {
+        const srcX = pass === 0 ? phiX : smoothX;
+        const srcY = pass === 0 ? phiY : smoothY;
+        const dstX = pass === 0 ? smoothX : phiX;
+        const dstY = pass === 0 ? smoothY : phiY;
+
+        for (let by = 0; by < gw; by++) {
+          for (let bx = 0; bx < gw; bx++) {
+            let sx = 0, sy = 0, wSum = 0;
+            for (let ky = -1; ky <= 1; ky++) {
+              const ny = Math.max(0, Math.min(gw - 1, by + ky));
+              for (let kx = -1; kx <= 1; kx++) {
+                const nx = Math.max(0, Math.min(gw - 1, bx + kx));
+                const w = k3[(ky + 1) * 3 + (kx + 1)];
+                sx += srcX[ny * gw + nx] * w;
+                sy += srcY[ny * gw + nx] * w;
+                wSum += w;
+              }
+            }
+            dstX[by * gw + bx] = sx / wSum;
+            dstY[by * gw + bx] = sy / wSum;
+          }
+        }
+      }
+
+      // Write smoothed orientation to pixel map
+      for (let y = 0; y < SIZE; y++) {
+        const by = y >> 3;
+        for (let x = 0; x < SIZE; x++) {
+          const bx = x >> 3;
+          let ang = 0.5 * Math.atan2(phiY[by * gw + bx], phiX[by * gw + bx]);
+          if (ang < 0) ang += Math.PI;
+          orient[y * SIZE + x] = ang;
+        }
+      }
+    }
+
+    // =========================================================================
+    // STAGE 4: 2D GABOR FILTER RIDGE ENHANCEMENT
+    // =========================================================================
+    function runGaborEnhancement() {
+      const norm = state.buffers.norm;
+      const mask = state.buffers.mask;
+      const orient = state.buffers.orient;
+      const gabor = state.buffers.gabor;
+
+      const freq = state.gaborFreq;
+      const sigmaX = state.gaborSigma;
+      const sigmaY = state.gaborSigma * 1.15; // Slightly elongated along ridge
+      const radius = 6; // 13x13 kernel
+      const kSize = radius * 2 + 1;
+
+      // Precompute 32 quantized orientation kernels (5.625 deg resolution)
+      const NUM_ANGLES = 32;
+      const kernels = new Array(NUM_ANGLES);
+
+      for (let a = 0; a < NUM_ANGLES; a++) {
+        const theta = (a / NUM_ANGLES) * Math.PI; // Ridge direction
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        const kernel = new Float32Array(kSize * kSize);
+        let mean = 0;
+
+        for (let ky = -radius; ky <= radius; ky++) {
+          for (let kx = -radius; kx <= radius; kx++) {
+            // xPrime perpendicular to ridge, yPrime along ridge
+            const xPrime = -kx * sinT + ky * cosT;
+            const yPrime =  kx * cosT + ky * sinT;
+            const env = Math.exp(-0.5 * ((xPrime * xPrime) / (sigmaX * sigmaX) + (yPrime * yPrime) / (sigmaY * sigmaY)));
+            const val = env * Math.cos(2 * Math.PI * freq * xPrime);
+            kernel[(ky + radius) * kSize + (kx + radius)] = val;
+            mean += val;
+          }
+        }
+        mean /= (kSize * kSize);
+        // Zero-mean normalize kernel to remove DC illumination bias
+        for (let i = 0; i < kernel.length; i++) kernel[i] -= mean;
+        kernels[a] = kernel;
+      }
+
+      gabor.fill(0);
+
+      for (let y = radius; y < SIZE - radius; y++) {
+        for (let x = radius; x < SIZE - radius; x++) {
+          const idx = y * SIZE + x;
+          if (!mask[idx]) continue;
+
+          const angIdx = Math.floor((orient[idx] / Math.PI) * NUM_ANGLES) % NUM_ANGLES;
+          const ker = kernels[angIdx];
+
+          let acc = 0;
+          let kPtr = 0;
+          for (let ky = -radius; ky <= radius; ky++) {
+            let imgPtr = (y + ky) * SIZE + (x - radius);
+            for (let kx = -radius; kx <= radius; kx++) {
+              acc += norm[imgPtr++] * ker[kPtr++];
+            }
+          }
+          gabor[idx] = acc;
+        }
+      }
+    }
+
+    // =========================================================================
+    // STAGE 5: ADAPTIVE LOCAL BINARIZATION
+    // =========================================================================
+    function runBinarization() {
+      const gabor = state.buffers.gabor;
+      const mask = state.buffers.mask;
+      const binary = state.buffers.binary;
+
+      binary.fill(0);
+      // Dark ridges yield negative zero-mean Gabor response -> 1 = ridge, 0 = valley
+      for (let i = 0; i < N; i++) {
+        if (mask[i] && gabor[i] < 0) {
+          binary[i] = 1;
+        }
+      }
+    }
+
+    // =========================================================================
+    // STAGE 6: ZHANG-SUEN THINNING / SKELETONIZATION + SPUR PRUNING
+    // =========================================================================
+    function runZhangSuenThinning() {
+      const binary = state.buffers.binary;
+      const skel = state.buffers.skeleton;
+      skel.set(binary);
+
+      const toRemove = new Uint8Array(N);
+      let changed = true;
+      let iter = 0;
+
+      while (changed && iter < 60) {
+        changed = false;
+        iter++;
+
+        // Sub-iteration 1 and Sub-iteration 2
+        for (let step = 0; step < 2; step++) {
+          toRemove.fill(0);
+          let stepChanged = false;
+
+          for (let y = 1; y < SIZE - 1; y++) {
+            const row = y * SIZE;
+            for (let x = 1; x < SIZE - 1; x++) {
+              const i = row + x;
+              if (skel[i] === 0) continue;
+
+              // 8-neighbors clockwise starting from North (P2..P9)
+              const p2 = skel[i - SIZE];
+              const p3 = skel[i - SIZE + 1];
+              const p4 = skel[i + 1];
+              const p5 = skel[i + SIZE + 1];
+              const p6 = skel[i + SIZE];
+              const p7 = skel[i + SIZE - 1];
+              const p8 = skel[i - 1];
+              const p9 = skel[i - SIZE - 1];
+
+              const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+              if (B < 2 || B > 6) continue;
+
+              // Count 0 -> 1 transitions A(P1)
+              const A =
+                (p2 === 0 && p3 === 1 ? 1 : 0) +
+                (p3 === 0 && p4 === 1 ? 1 : 0) +
+                (p4 === 0 && p5 === 1 ? 1 : 0) +
+                (p5 === 0 && p6 === 1 ? 1 : 0) +
+                (p6 === 0 && p7 === 1 ? 1 : 0) +
+                (p7 === 0 && p8 === 1 ? 1 : 0) +
+                (p8 === 0 && p9 === 1 ? 1 : 0) +
+                (p9 === 0 && p2 === 1 ? 1 : 0);
+
+              if (A !== 1) continue;
+
+              if (step === 0) {
+                if (p2 * p4 * p6 === 0 && p4 * p6 * p8 === 0) {
+                  toRemove[i] = 1;
+                  stepChanged = true;
+                }
+              } else {
+                if (p2 * p4 * p8 === 0 && p2 * p6 * p8 === 0) {
+                  toRemove[i] = 1;
+                  stepChanged = true;
+                }
+              }
+            }
+          }
+
+          if (stepChanged) {
+            changed = true;
+            for (let i = 0; i < N; i++) {
+              if (toRemove[i]) skel[i] = 0;
+            }
+          }
+        }
+      }
+
+      // Lightweight spur pruning (2 passes): remove 1-2px dangling endpoints attached to junctions
+      for (let pass = 0; pass < 2; pass++) {
+        toRemove.fill(0);
+        for (let y = 1; y < SIZE - 1; y++) {
+          for (let x = 1; x < SIZE - 1; x++) {
+            const i = y * SIZE + x;
+            if (!skel[i]) continue;
+            const nSum =
+              skel[i - SIZE - 1] + skel[i - SIZE] + skel[i - SIZE + 1] +
+              skel[i - 1] + skel[i + 1] +
+              skel[i + SIZE - 1] + skel[i + SIZE] + skel[i + SIZE + 1];
+            if (nSum === 1) {
+              // Check if its single neighbor is a bifurcation (>=3 neighbors)
+              const offsets = [-SIZE - 1, -SIZE, -SIZE + 1, -1, 1, SIZE - 1, SIZE, SIZE + 1];
+              for (let o = 0; o < 8; o++) {
+                const ni = i + offsets[o];
+                if (skel[ni]) {
+                  const nnSum =
+                    skel[ni - SIZE - 1] + skel[ni - SIZE] + skel[ni - SIZE + 1] +
+                    skel[ni - 1] + skel[ni + 1] +
+                    skel[ni + SIZE - 1] + skel[ni + SIZE] + skel[ni + SIZE + 1];
+                  if (nnSum >= 3) toRemove[i] = 1;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        for (let i = 0; i < N; i++) if (toRemove[i]) skel[i] = 0;
+      }
+    }
+
+    // =========================================================================
+    // STAGE 7: MINUTIAE EXTRACTION (CROSSING NUMBER) + FALSE MINUTIAE FILTERING
+    // =========================================================================
+    function runMinutiaeExtraction() {
+      const skel = state.buffers.skeleton;
+      const mask = state.buffers.mask;
+      const orient = state.buffers.orient;
+
+      // 1. Compute Eroded Foreground Mask using Manhattan/Chebyshev distance transform
+      const distToBg = new Int16Array(N);
+      for (let i = 0; i < N; i++) distToBg[i] = mask[i] ? 999 : 0;
+
+      // Forward pass
+      for (let y = 1; y < SIZE - 1; y++) {
+        for (let x = 1; x < SIZE - 1; x++) {
+          const i = y * SIZE + x;
+          if (distToBg[i] > 0) {
+            distToBg[i] = Math.min(distToBg[i], distToBg[i - 1] + 1, distToBg[i - SIZE] + 1);
+          }
+        }
+      }
+      // Backward pass
+      for (let y = SIZE - 2; y >= 1; y--) {
+        for (let x = SIZE - 2; x >= 1; x--) {
+          const i = y * SIZE + x;
+          if (distToBg[i] > 0) {
+            distToBg[i] = Math.min(distToBg[i], distToBg[i + 1] + 1, distToBg[i + SIZE] + 1);
+          }
+        }
+      }
+
+      const candidates = [];
+      let borderFiltered = 0;
+
+      // 2. Rutovitz Crossing Number: CN = 0.5 * sum(|P_i - P_{i+1}|)
+      for (let y = 2; y < SIZE - 2; y++) {
+        for (let x = 2; x < SIZE - 2; x++) {
+          const i = y * SIZE + x;
+          if (skel[i] === 0) continue;
+
+          const p = [
+            skel[i - SIZE],     // P1 (N)
+            skel[i - SIZE + 1], // P2 (NE)
+            skel[i + 1],        // P3 (E)
+            skel[i + SIZE + 1], // P4 (SE)
+            skel[i + SIZE],     // P5 (S)
+            skel[i + SIZE - 1], // P6 (SW)
+            skel[i - 1],        // P7 (W)
+            skel[i - SIZE - 1], // P8 (NW)
+          ];
+
+          let cn = 0;
+          for (let k = 0; k < 8; k++) {
+            cn += Math.abs(p[k] - p[(k + 1) % 8]);
+          }
+          cn *= 0.5;
+
+          if (cn === 1 || cn === 3) {
+            // Check border erosion margin
+            if (distToBg[i] < state.borderMargin || x < state.borderMargin || x >= SIZE - state.borderMargin || y < state.borderMargin || y >= SIZE - state.borderMargin) {
+              borderFiltered++;
+              continue;
+            }
+            const angleDeg = Math.round((orient[i] * 180) / Math.PI);
+            candidates.push({
+              x,
+              y,
+              type: cn === 1 ? 'ending' : 'bifurcation',
+              cn,
+              angleDeg,
+              valid: true
+            });
+          }
+        }
+      }
+
+      // 3. Inter-Minutiae Distance Filtering (removes spurious closely-spaced pairs)
+      let distFiltered = 0;
+      const minD2 = state.minDist * state.minDist;
+
+      if (state.minDist > 0) {
+        for (let i = 0; i < candidates.length; i++) {
+          if (!candidates[i].valid) continue;
+          for (let j = i + 1; j < candidates.length; j++) {
+            if (!candidates[j].valid) continue;
+            const dx = candidates[i].x - candidates[j].x;
+            const dy = candidates[i].y - candidates[j].y;
+            if (dx * dx + dy * dy < minD2) {
+              // Suppress the duplicate/spurious pair (keep neither if opposite/break, or suppress second)
+              candidates[j].valid = false;
+              distFiltered++;
+            }
+          }
+        }
+      }
+
+      const finalMinutiae = [];
+      let idCounter = 1;
+      for (const c of candidates) {
+        if (c.valid) {
+          finalMinutiae.push({
+            id: idCounter++,
+            x: c.x,
+            y: c.y,
+            type: c.type,
+            cn: c.cn,
+            angleDeg: c.angleDeg
+          });
+        }
+      }
+
+      state.minutiae = finalMinutiae;
+      state.filteredSpuriousCount = borderFiltered + distFiltered;
+    }
+
+    // =========================================================================
+    // FULL PIPELINE EXECUTION WITH SMOOTH UI FEEDBACK
+    // =========================================================================
+    let pipelineTimer = null;
+
+    function triggerPipeline(immediate = false) {
+      if (pipelineTimer) clearTimeout(pipelineTimer);
+      const run = () => {
+        const overlay = document.getElementById('loadingOverlay');
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            const t0 = performance.now();
+
+            if (state.inputMode === 'synthetic') {
+              generateSyntheticFingerprint();
+            } else if (state.uploadedRaw) {
+              state.buffers.raw.set(state.uploadedRaw);
+            }
+
+            runNormalizationAndSegmentation();
+            runOrientationField();
+            runGaborEnhancement();
+            runBinarization();
+            runZhangSuenThinning();
+            runMinutiaeExtraction();
+
+            state.execTimeMs = Math.round(performance.now() - t0);
+
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+
+            updateMetricsAndTable();
+            renderCurrentView();
+          }, 16);
+        });
+      };
+
+      if (immediate) run();
+      else pipelineTimer = setTimeout(run, 120);
+    }
+
+    // =========================================================================
+    // CANVAS RENDERING FOR EACH STAGE (1..7)
+    // =========================================================================
+    function renderStageToCanvas(stageId, canvas) {
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.createImageData(SIZE, SIZE);
+      const data = imgData.data;
+      const { raw, norm, mask, orient, gabor, binary, skeleton } = state.buffers;
+
+      if (stageId === 1) {
+        for (let i = 0; i < N; i++) {
+          const v = raw[i];
+          const p = i * 4;
+          data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } else if (stageId === 2) {
+        for (let i = 0; i < N; i++) {
+          const v = norm[i];
+          const p = i * 4;
+          if (mask[i]) {
+            data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+          } else {
+            // Dimmed slate tint for segmented background
+            data[p] = v * 0.25; data[p + 1] = v * 0.30; data[p + 2] = v * 0.42; data[p + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        drawMaskBoundary(ctx, '#f59e0b');
+      } else if (stageId === 3) {
+        for (let i = 0; i < N; i++) {
+          const v = norm[i] * (mask[i] ? 0.55 : 0.18);
+          const p = i * 4;
+          data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        // Draw crisp directional orientation vectors on 12x12 grid
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        const step = 12;
+        for (let y = step / 2; y < SIZE; y += step) {
+          for (let x = step / 2; x < SIZE; x += step) {
+            const idx = Math.floor(y) * SIZE + Math.floor(x);
+            if (!mask[idx]) continue;
+            const ang = orient[idx];
+            const len = 4.6;
+            const dx = Math.cos(ang) * len;
+            const dy = Math.sin(ang) * len;
+            ctx.moveTo(x - dx, y - dy);
+            ctx.lineTo(x + dx, y + dy);
+          }
+        }
+        ctx.stroke();
+      } else if (stageId === 4) {
+        // Find max abs for crisp contrast normalization
+        let maxAbs = 1e-5;
+        for (let i = 0; i < N; i++) {
+          const a = Math.abs(gabor[i]);
+          if (a > maxAbs) maxAbs = a;
+        }
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          if (!mask[i]) {
+            data[p] = 10; data[p + 1] = 15; data[p + 2] = 28; data[p + 3] = 255;
+          } else {
+            const v = Math.max(0, Math.min(255, 128 + (gabor[i] / maxAbs) * 127));
+            data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } else if (stageId === 5) {
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          if (!mask[i]) {
+            data[p] = 10; data[p + 1] = 15; data[p + 2] = 28; data[p + 3] = 255;
+          } else {
+            const v = binary[i] ? 230 : 22;
+            data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } else if (stageId === 6) {
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          if (skeleton[i]) {
+            data[p] = 226; data[p + 1] = 244; data[p + 2] = 255; data[p + 3] = 255;
+          } else {
+            data[p] = 9; data[p + 1] = 14; data[p + 2] = 26; data[p + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } else if (stageId === 7) {
+        // Underlay choice
+        if (state.underlay === 'raw') {
+          for (let i = 0; i < N; i++) {
+            const v = raw[i] * 0.72;
+            const p = i * 4;
+            data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+          }
+        } else if (state.underlay === 'gabor') {
+          let maxAbs = 1e-5;
+          for (let i = 0; i < N; i++) maxAbs = Math.max(maxAbs, Math.abs(gabor[i]));
+          for (let i = 0; i < N; i++) {
+            const p = i * 4;
+            const v = mask[i] ? Math.max(0, Math.min(255, 110 + (gabor[i] / maxAbs) * 95)) : 10;
+            data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
+          }
+        } else {
+          // Skeleton underlay
+          for (let i = 0; i < N; i++) {
+            const p = i * 4;
+            if (skeleton[i]) {
+              data[p] = 190; data[p + 1] = 215; data[p + 2] = 235; data[p + 3] = 255;
+            } else {
+              data[p] = 9; data[p + 1] = 14; data[p + 2] = 26; data[p + 3] = 255;
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        if (state.showMaskBoundary) {
+          drawMaskBoundary(ctx, 'rgba(245, 158, 11, 0.55)');
+        }
+
+        // Draw Minutiae Overlays
+        for (const m of state.minutiae) {
+          const isHovered = m.id === state.hoveredMinutiaId;
+          const rad = (m.angleDeg * Math.PI) / 180;
+
+          if (m.type === 'ending' && state.showEndings) {
+            ctx.strokeStyle = isHovered ? '#ffffff' : '#22d3ee';
+            ctx.fillStyle = isHovered ? 'rgba(34,211,238,0.45)' : 'rgba(34,211,238,0.15)';
+            ctx.lineWidth = isHovered ? 2.2 : 1.5;
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, isHovered ? 6 : 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Direction tick
+            ctx.beginPath();
+            ctx.moveTo(m.x, m.y);
+            ctx.lineTo(m.x + Math.cos(rad) * 8, m.y + Math.sin(rad) * 8);
+            ctx.stroke();
+          } else if (m.type === 'bifurcation' && state.showBifurcations) {
+            ctx.strokeStyle = isHovered ? '#ffffff' : '#fb7185';
+            ctx.fillStyle = isHovered ? 'rgba(251,113,133,0.45)' : 'rgba(251,113,133,0.15)';
+            ctx.lineWidth = isHovered ? 2.2 : 1.5;
+            const s = isHovered ? 5.5 : 4.0;
+            ctx.beginPath();
+            ctx.rect(m.x - s, m.y - s, s * 2, s * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Direction tick
+            ctx.beginPath();
+            ctx.moveTo(m.x, m.y);
+            ctx.lineTo(m.x + Math.cos(rad) * 8, m.y + Math.sin(rad) * 8);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    function drawMaskBoundary(ctx, color) {
+      const mask = state.buffers.mask;
+      ctx.fillStyle = color;
+      for (let y = 1; y < SIZE - 1; y++) {
+        for (let x = 1; x < SIZE - 1; x++) {
+          const i = y * SIZE + x;
+          if (mask[i] && (!mask[i - 1] || !mask[i + 1] || !mask[i - SIZE] || !mask[i + SIZE])) {
+            ctx.fillRect(x, y, 1.3, 1.3);
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // VIEW RENDERING & UI UPDATES
+    // =========================================================================
+    function renderCurrentView() {
+      const st = STAGES[state.currentStage - 1];
+      document.getElementById('stageTitle').textContent = st.title;
+      document.getElementById('algoInfoStageName').textContent = st.short;
+      document.getElementById('algoInfoBody').innerHTML = st.math;
+
+      const overlayControls = document.getElementById('overlayControls');
+      if (state.currentStage === 7 || state.viewMode === 'compare') {
+        overlayControls.classList.remove('hidden');
+        overlayControls.classList.add('flex');
+      } else {
+        overlayControls.classList.add('hidden');
+        overlayControls.classList.remove('flex');
+      }
+
+      if (state.viewMode === 'single') {
+        renderStageToCanvas(state.currentStage, document.getElementById('mainCanvas'));
+      } else if (state.viewMode === 'grid') {
+        for (let s = 1; s <= 7; s++) {
+          const c = document.getElementById(`gridCanvas-${s}`);
+          if (c) renderStageToCanvas(s, c);
+        }
+      } else if (state.viewMode === 'compare') {
+        renderStageToCanvas(1, document.getElementById('compareBefore'));
+        renderStageToCanvas(7, document.getElementById('compareAfter'));
+        syncCompareWidth();
+      }
+    }
+
+    function updateMetricsAndTable() {
+      const endings = state.minutiae.filter(m => m.type === 'ending').length;
+      const bifurcations = state.minutiae.filter(m => m.type === 'bifurcation').length;
+
+      document.getElementById('metricEndings').textContent = endings;
+      document.getElementById('metricBifurcations').textContent = bifurcations;
+      document.getElementById('metricFiltered').textContent = state.filteredSpuriousCount;
+      document.getElementById('metricTime').textContent = `${state.execTimeMs} ms`;
+
+      const tbody = document.getElementById('minutiaeTableBody');
+      if (state.minutiae.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-slate-500">No minutiae detected. Adjust threshold or margin.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = state.minutiae.map(m => {
+        const isEnd = m.type === 'ending';
+        const badge = isEnd
+          ? `<span class="inline-flex items-center gap-1 text-cyan-400"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>END</span>`
+          : `<span class="inline-flex items-center gap-1 text-rose-400"><span class="w-1.5 h-1.5 rounded-sm bg-rose-400"></span>BIF</span>`;
+        return `
+          <tr data-mid="${m.id}" class="hover:bg-slate-800/60 cursor-pointer transition-colors">
+            <td class="py-1.5 px-2.5 text-slate-500">${String(m.id).padStart(2, '0')}</td>
+            <td class="py-1.5 px-2">${badge}</td>
+            <td class="py-1.5 px-2 text-slate-300">${m.x}, ${m.y}</td>
+            <td class="py-1.5 px-2 text-right text-slate-400">${m.angleDeg}°</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Highlight minutia when hovering table row
+      tbody.querySelectorAll('tr[data-mid]').forEach(row => {
+        row.addEventListener('mouseenter', () => {
+          state.hoveredMinutiaId = Number(row.dataset.mid);
+          if (state.currentStage === 7 && state.viewMode === 'single') renderCurrentView();
+        });
+        row.addEventListener('mouseleave', () => {
+          state.hoveredMinutiaId = null;
+          if (state.currentStage === 7 && state.viewMode === 'single') renderCurrentView();
+        });
+      });
+    }
+
+    // =========================================================================
+    // INTERACTIVE MAGNIFIER / INSPECTOR LOUPE
+    // =========================================================================
+    function setupLoupe() {
+      const mainCanvas = document.getElementById('mainCanvas');
+      const loupeBox = document.getElementById('loupeBox');
+      const loupeCanvas = document.getElementById('loupeCanvas');
+      const loupeCtx = loupeCanvas.getContext('2d');
+      const inspCoords = document.getElementById('inspCoords');
+      const inspMinutia = document.getElementById('inspMinutia');
+      const loupeLabel = document.getElementById('loupeLabel');
+
+      function updateLoupeAt(clientX, clientY) {
+        const rect = mainCanvas.getBoundingClientRect();
+        const x = Math.max(0, Math.min(SIZE - 1, Math.floor(((clientX - rect.left) / rect.width) * SIZE)));
+        const y = Math.max(0, Math.min(SIZE - 1, Math.floor(((clientY - rect.top) / rect.height) * SIZE)));
+
+        loupeBox.classList.remove('hidden');
+        loupeCtx.imageSmoothingEnabled = false;
+        loupeCtx.fillStyle = '#070b14';
+        loupeCtx.fillRect(0, 0, 128, 128);
+
+        // 4x zoom: 32x32 source region drawn into 128x128
+        loupeCtx.drawImage(mainCanvas, x - 16, y - 16, 32, 32, 0, 0, 128, 128);
+
+        inspCoords.textContent = `X: ${x} , Y: ${y}`;
+
+        // Check if near a minutia
+        let nearest = null;
+        let minD = 9;
+        for (const m of state.minutiae) {
+          const d = Math.hypot(m.x - x, m.y - y);
+          if (d < minD) { minD = d; nearest = m; }
+        }
+
+        if (nearest) {
+          state.hoveredMinutiaId = nearest.id;
+          inspMinutia.textContent = `#${nearest.id} ${nearest.type.toUpperCase()} (${nearest.x},${nearest.y}) θ=${nearest.angleDeg}°`;
+          loupeLabel.textContent = `${nearest.type.toUpperCase()} #${nearest.id} • ${nearest.angleDeg}°`;
+          if (state.currentStage === 7) renderStageToCanvas(7, mainCanvas);
+        } else {
+          if (state.hoveredMinutiaId !== null) {
+            state.hoveredMinutiaId = null;
+            if (state.currentStage === 7) renderStageToCanvas(7, mainCanvas);
+          }
+          const orientDeg = Math.round((state.buffers.orient[y * SIZE + x] * 180) / Math.PI);
+          inspMinutia.textContent = `Local Ridge θ: ${orientDeg}° • Mask: ${state.buffers.mask[y * SIZE + x] ? 'FG' : 'BG'}`;
+          loupeLabel.textContent = state.loupeLocked ? 'LOCKED • 4×' : '4× LOUPE';
+        }
+      }
+
+      mainCanvas.addEventListener('mousemove', (e) => {
+        if (!state.loupeLocked) updateLoupeAt(e.clientX, e.clientY);
+      });
+      mainCanvas.addEventListener('mouseleave', () => {
+        if (!state.loupeLocked) {
+          loupeBox.classList.add('hidden');
+          state.hoveredMinutiaId = null;
+          if (state.currentStage === 7) renderStageToCanvas(7, mainCanvas);
+        }
+      });
+      mainCanvas.addEventListener('click', (e) => {
+        state.loupeLocked = !state.loupeLocked;
+        updateLoupeAt(e.clientX, e.clientY);
+        showToast(state.loupeLocked ? 'Loupe inspector locked (click canvas to unlock)' : 'Loupe inspector unlocked');
+      });
+    }
+
+    // =========================================================================
+    // COMPARE SLIDER INTERACTION
+    // =========================================================================
+    function syncCompareWidth() {
+      const container = document.getElementById('compareContainer');
+      const beforeCanvas = document.getElementById('compareBefore');
+      if (container && beforeCanvas) {
+        beforeCanvas.style.width = container.clientWidth + 'px';
+      }
+    }
+
+    function setupCompareSlider() {
+      const container = document.getElementById('compareContainer');
+      const beforeWrap = document.getElementById('compareBeforeWrap');
+      const divider = document.getElementById('compareDivider');
+      let dragging = false;
+
+      function setPos(clientX) {
+        const rect = container.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        beforeWrap.style.width = pct + '%';
+        divider.style.left = pct + '%';
+      }
+
+      container.addEventListener('mousedown', (e) => { dragging = true; setPos(e.clientX); });
+      window.addEventListener('mousemove', (e) => { if (dragging) setPos(e.clientX); });
+      window.addEventListener('mouseup', () => { dragging = false; });
+
+      container.addEventListener('touchstart', (e) => { dragging = true; setPos(e.touches[0].clientX); }, { passive: true });
+      window.addEventListener('touchmove', (e) => { if (dragging) setPos(e.touches[0].clientX); }, { passive: true });
+      window.addEventListener('touchend', () => { dragging = false; });
+      window.addEventListener('resize', syncCompareWidth);
+    }
+
+    // =========================================================================
+    // CUSTOM IMAGE UPLOAD (AUTO GRAYSCALE & 256x256 CENTER CROP)
+    // =========================================================================
+    function handleImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Please upload a valid PNG or JPG image.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const off = document.createElement('canvas');
+          off.width = SIZE;
+          off.height = SIZE;
+          const octx = off.getContext('2d');
+
+          // Center square crop
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          octx.drawImage(img, sx, sy, minSide, minSide, 0, 0, SIZE, SIZE);
+
+          const px = octx.getImageData(0, 0, SIZE, SIZE).data;
+          const gray = new Float32Array(N);
+          for (let i = 0; i < N; i++) {
+            const p = i * 4;
+            gray[i] = 0.299 * px[p] + 0.587 * px[p + 1] + 0.114 * px[p + 2];
+          }
+          state.uploadedRaw = gray;
+          state.inputMode = 'upload';
+
+          const info = document.getElementById('uploadInfo');
+          info.textContent = `Loaded: ${file.name} (${img.width}×${img.height} → 256×256)`;
+          info.classList.remove('hidden');
+
+          showToast('Image converted to 256×256 grayscale');
+          triggerPipeline(true);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // EXPORT TEMPLATE (JSON / CSV)
+    // =========================================================================
+    function downloadFile(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${filename}`);
+    }
+
+    // =========================================================================
+    // UI INITIALIZATION & EVENT BINDINGS
+    // =========================================================================
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2400);
+    }
+
+    function buildStepperAndGrid() {
+      const stepper = document.getElementById('stageStepper');
+      const grid = document.getElementById('viewGrid');
+
+      stepper.innerHTML = STAGES.map(s => `
+        <button data-stage="${s.id}" class="stage-btn px-3 py-1.5 rounded-xl text-xs font-medium transition-all border ${
+          s.id === state.currentStage
+            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+            : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+        }">${s.short}</button>
+      `).join('');
+
+      stepper.querySelectorAll('.stage-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.currentStage = Number(btn.dataset.stage);
+          if (state.viewMode !== 'single') setViewMode('single');
+          updateStepperActive();
+          renderCurrentView();
+        });
+      });
+
+      grid.innerHTML = STAGES.map(s => `
+        <div data-stage="${s.id}" class="grid-card cursor-pointer rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500/50 p-2 flex flex-col gap-1.5 transition-all">
+          <div class="text-[10px] font-mono text-cyan-300 truncate">${s.short}</div>
+          <canvas id="gridCanvas-${s.id}" width="256" height="256" class="w-full aspect-square rounded-lg bg-black block"></canvas>
+        </div>
+      `).join('');
+
+      grid.querySelectorAll('.grid-card').forEach(card => {
+        card.addEventListener('click', () => {
+          state.currentStage = Number(card.dataset.stage);
+          setViewMode('single');
+          updateStepperActive();
+          renderCurrentView();
+        });
+      });
+    }
+
+    function updateStepperActive() {
+      document.querySelectorAll('.stage-btn').forEach(btn => {
+        const active = Number(btn.dataset.stage) === state.currentStage;
+        btn.className = `stage-btn px-3 py-1.5 rounded-xl text-xs font-medium transition-all border ${
+          active
+            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+            : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+        }`;
+      });
+    }
+
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      const views = { single: 'viewSingle', grid: 'viewGrid', compare: 'viewCompare' };
+      const btns = { single: 'btnViewSingle', grid: 'btnViewGrid', compare: 'btnViewCompare' };
+
+      Object.keys(views).forEach(k => {
+        const el = document.getElementById(views[k]);
+        const btn = document.getElementById(btns[k]);
+        if (k === mode) {
+          el.classList.remove('hidden');
+          el.classList.add(k === 'grid' ? 'grid' : 'flex');
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+        } else {
+          el.classList.add('hidden');
+          el.classList.remove('grid', 'flex');
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+        }
+      });
+      renderCurrentView();
+    }
+
+    function bindEvents() {
+      // View Switchers
+      document.getElementById('btnViewSingle').addEventListener('click', () => setViewMode('single'));
+      document.getElementById('btnViewGrid').addEventListener('click', () => setViewMode('grid'));
+      document.getElementById('btnViewCompare').addEventListener('click', () => setViewMode('compare'));
+      document.getElementById('btnReprocess').addEventListener('click', () => triggerPipeline(true));
+
+      // Input Mode Tabs
+      const tabSyn = document.getElementById('tabSynthetic');
+      const tabUp = document.getElementById('tabUpload');
+      const pSyn = document.getElementById('panelSynthetic');
+      const pUp = document.getElementById('panelUpload');
+
+      tabSyn.addEventListener('click', () => {
+        state.inputMode = 'synthetic';
+        tabSyn.className = 'px-2.5 py-1 rounded-md bg-slate-800 text-cyan-300 font-medium';
+        tabUp.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200';
+        pSyn.classList.remove('hidden'); pSyn.classList.add('flex');
+        pUp.classList.add('hidden'); pUp.classList.remove('flex');
+        triggerPipeline(true);
+      });
+      tabUp.addEventListener('click', () => {
+        tabUp.className = 'px-2.5 py-1 rounded-md bg-slate-800 text-cyan-300 font-medium';
+        tabSyn.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200';
+        pUp.classList.remove('hidden'); pUp.classList.add('flex');
+        pSyn.classList.add('hidden'); pSyn.classList.remove('flex');
+        if (state.uploadedRaw) {
+          state.inputMode = 'upload';
+          triggerPipeline(true);
+        }
+      });
+
+      // Pattern Buttons
+      document.querySelectorAll('.pattern-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.pattern = btn.dataset.pattern;
+          document.querySelectorAll('.pattern-btn').forEach(b => {
+            const act = b.dataset.pattern === state.pattern;
+            b.className = `pattern-btn px-2.5 py-2 rounded-xl text-xs font-medium border transition-all ${
+              act ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`;
+          });
+          if (state.autoRun) triggerPipeline(true);
+        });
+      });
+
+      document.getElementById('btnNewSeed').addEventListener('click', () => {
+        state.seed = Math.floor(Math.random() * 99999) + 1;
+        triggerPipeline(true);
+      });
+
+      // Sliders Helper
+      const bindSlider = (id, valId, key, format) => {
+        const el = document.getElementById(id);
+        const vEl = document.getElementById(valId);
+        el.addEventListener('input', () => {
+          state[key] = parseFloat(el.value);
+          vEl.textContent = format(state[key]);
+          if (state.autoRun) triggerPipeline(false);
+        });
+      };
+
+      bindSlider('slNoise', 'valNoise', 'noise', v => `${v}%`);
+      bindSlider('slDry', 'valDry', 'dry', v => `${v}%`);
+      bindSlider('slLighting', 'valLighting', 'lighting', v => `${v}%`);
+      bindSlider('slSeg', 'valSeg', 'segThreshold', v => v.toFixed(2));
+      bindSlider('slFreq', 'valFreq', 'gaborFreq', v => v.toFixed(3));
+      bindSlider('slSigma', 'valSigma', 'gaborSigma', v => v.toFixed(1));
+      bindSlider('slBorder', 'valBorder', 'borderMargin', v => `${v} px`);
+      bindSlider('slMinDist', 'valMinDist', 'minDist', v => `${v} px`);
+
+      document.getElementById('chkAutoRun').addEventListener('change', (e) => {
+        state.autoRun = e.target.checked;
+      });
+
+      // Stage 7 Overlay Controls
+      document.getElementById('chkEndings').addEventListener('change', (e) => {
+        state.showEndings = e.target.checked;
+        renderCurrentView();
+      });
+      document.getElementById('chkBifurcations').addEventListener('change', (e) => {
+        state.showBifurcations = e.target.checked;
+        renderCurrentView();
+      });
+      document.getElementById('chkMaskBoundary').addEventListener('change', (e) => {
+        state.showMaskBoundary = e.target.checked;
+        renderCurrentView();
+      });
+      document.getElementById('selUnderlay').addEventListener('change', (e) => {
+        state.underlay = e.target.value;
+        renderCurrentView();
+      });
+
+      // Drag & Drop Upload
+      const dropZone = document.getElementById('dropZone');
+      const fileInput = document.getElementById('fileInput');
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => handleImageFile(e.target.files[0]));
+      dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-cyan-400'); });
+      dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-cyan-400'));
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-cyan-400');
+        handleImageFile(e.dataTransfer.files[0]);
+      });
+
+      // Export Buttons
+      document.getElementById('btnExportJSON').addEventListener('click', () => {
+        const payload = {
+          metadata: {
+            resolution: `${SIZE}x${SIZE}`,
+            source: state.inputMode === 'synthetic' ? `synthetic:${state.pattern}:seed-${state.seed}` : 'custom-upload',
+            gaborFreq: state.gaborFreq,
+            gaborSigma: state.gaborSigma,
+            totalEndings: state.minutiae.filter(m => m.type === 'ending').length,
+            totalBifurcations: state.minutiae.filter(m => m.type === 'bifurcation').length,
+            filteredSpurious: state.filteredSpuriousCount
+          },
+          minutiae: state.minutiae
+        };
+        downloadFile(JSON.stringify(payload, null, 2), 'fingerprint_minutiae_template.json', 'application/json');
+      });
+
+      document.getElementById('btnExportCSV').addEventListener('click', () => {
+        const header = 'id,type,cn,x,y,angle_deg\n';
+        const rows = state.minutiae.map(m => `${m.id},${m.type},${m.cn},${m.x},${m.y},${m.angleDeg}`).join('\n');
+        downloadFile(header + rows, 'fingerprint_minutiae_template.csv', 'text/csv');
+      });
+    }
+
+    // Boot Application
+    window.addEventListener('DOMContentLoaded', () => {
+      buildStepperAndGrid();
+      bindEvents();
+      setupLoupe();
+      setupCompareSlider();
+      triggerPipeline(true);
+    });
+  </script>
+</body>
+</html>
